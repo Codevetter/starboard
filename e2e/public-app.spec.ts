@@ -535,7 +535,17 @@ test('repository intelligence labels a metadata match without a similarity perce
     route.fulfill({
       json: {
         reason: 'metadata_fallback',
-        similar: [{ ...repo, id: 11002, name: 'peer', full_name: 'acme/peer', similarity: null }],
+        similar: [
+          {
+            ...repo,
+            id: 11002,
+            name: 'peer',
+            full_name: 'acme/peer',
+            owner: { ...repo.owner, login: 'acme' },
+            html_url: 'https://github.com/acme/peer',
+            similarity: null,
+          },
+        ],
       },
     })
   );
