@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
   execute: vi.fn(),
+  published: vi.fn(),
   queryByRepoId: vi.fn(),
 }));
 
@@ -12,12 +13,15 @@ vi.mock('@/db', () => ({ db: { execute: mocks.execute } }));
 vi.mock('@/lib/repo-vectors', () => ({
   repoVectors: () => ({ queryByRepoId: mocks.queryByRepoId }),
 }));
+vi.mock('@/lib/public-repository-catalog', () => ({
+  hasPublishedRepositoryIdentity: mocks.published,
+}));
 
 import { GET } from '@/app/api/repos/[repoId]/similar/route';
 
 describe('GET /api/repos/[repoId]/similar', () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
     mocks.auth.mockResolvedValue(null);
     mocks.queryByRepoId.mockResolvedValue([{ repoId: 2, distance: 0.2 }]);
     mocks.execute
@@ -107,5 +111,74 @@ describe('GET /api/repos/[repoId]/similar', () => {
 
     expect(response.status).toBe(200);
     expect(mocks.auth).not.toHaveBeenCalled();
+  });
+
+  it('returns admitted public metadata without a semantic score if the vector lookup fails', async () => {
+    vi.spyOn(console, 'warn').mockImplementationOnce(() => undefined);
+    mocks.queryByRepoId.mockRejectedValueOnce(new Error('Vector lookup unavailable'));
+    mocks.published.mockImplementation(
+      (id, name) => (id === 1 && name === 'acme/app') || (id === 2 && name === 'peer/store')
+    );
+    mocks.execute
+      .mockReset()
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            full_name: 'acme/app',
+            description: 'A TypeScript commerce application',
+            topics: '["commerce"]',
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        rows: [
+          { id: 2, full_name: 'peer/store', name: 'store', stargazers_count: 12_000, topics: '[]' },
+          {
+            id: 2,
+            full_name: 'different/store',
+            name: 'store',
+            stargazers_count: 12_000,
+            topics: '[]',
+          },
+        ],
+      });
+    const response = await GET(new NextRequest('http://localhost/api/repos/1/similar'), {
+      params: Promise.resolve({ repoId: '1' }),
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      reason: 'metadata_fallback',
+      similar: [{ id: 2, full_name: 'peer/store', similarity: null }],
+    });
+    expect(mocks.execute).toHaveBeenNthCalledWith(2, {
+      sql: expect.stringContaining('repos_fts MATCH ?'),
+      args: [expect.stringContaining('commerce'), 1, 100],
+    });
+    expect(mocks.published).toHaveBeenCalledWith(2, 'different/store');
+    expect(mocks.auth).not.toHaveBeenCalled();
+  });
+
+  it('never searches public metadata for an unadmitted seed', async () => {
+    vi.spyOn(console, 'warn').mockImplementationOnce(() => undefined);
+    mocks.queryByRepoId.mockRejectedValueOnce(new Error('Vector lookup unavailable'));
+    mocks.published.mockReturnValue(false);
+    const response = await GET(new NextRequest('http://localhost/api/repos/1/similar'), {
+      params: Promise.resolve({ repoId: '1' }),
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ reason: 'metadata_fallback', similar: [] });
+    expect(mocks.execute).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not replace private user results with global metadata', async () => {
+    vi.spyOn(console, 'error').mockImplementationOnce(() => undefined);
+    mocks.auth.mockResolvedValueOnce({ user: { githubId: 'owner-1' } });
+    mocks.queryByRepoId.mockRejectedValueOnce(new Error('Vector lookup unavailable'));
+    const response = await GET(new NextRequest('http://localhost/api/repos/1/similar?scope=user'), {
+      params: Promise.resolve({ repoId: '1' }),
+    });
+    expect(response.status).toBe(500);
+    expect(mocks.published).not.toHaveBeenCalled();
+    expect(mocks.execute).toHaveBeenCalledTimes(1);
   });
 });

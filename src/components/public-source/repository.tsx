@@ -109,7 +109,7 @@ export interface SimilarRepoItem {
   description: string | null;
   language: string | null;
   stargazers_count: number;
-  similarity: number;
+  similarity: number | null;
 }
 
 export interface RepoHeaderCardProps {
@@ -333,7 +333,11 @@ export function SimilarRepoCard({ repo }: SimilarRepoCardProps) {
               <Star className="size-3 fill-current" />
               {formatCompactCount(repo.stargazers_count)}
             </span>
-            <span className="ml-auto tabular-nums">{Math.round(repo.similarity * 100)}%</span>
+            <span className="ml-auto tabular-nums">
+              {repo.similarity === null
+                ? 'Metadata match'
+                : `${Math.round(repo.similarity * 100)}%`}
+            </span>
           </div>
         </div>
       </div>

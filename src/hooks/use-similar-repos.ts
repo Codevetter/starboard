@@ -19,7 +19,7 @@ interface SimilarRepo {
   list_id: number | null;
   collection_ids?: number[];
   tags: string[];
-  similarity: number;
+  similarity: number | null;
 }
 
 interface Response {

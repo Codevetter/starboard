@@ -527,6 +527,34 @@ test('tool intelligence renders one bounded page and loads more on demand', asyn
   await expect(page.getByRole('link', { name: /^acme\/repo-/ })).toHaveCount(49);
 });
 
+test('repository intelligence labels a metadata match without a similarity percentage', async ({
+  page,
+}) => {
+  await page.route('**/api/repos/lookup?**', (route) => route.fulfill({ json: { repo } }));
+  await page.route('**/api/repos/1/similar?**', (route) =>
+    route.fulfill({
+      json: {
+        reason: 'metadata_fallback',
+        similar: [
+          {
+            ...repo,
+            id: 11002,
+            name: 'peer',
+            full_name: 'acme/peer',
+            owner: { ...repo.owner, login: 'acme' },
+            html_url: 'https://github.com/acme/peer',
+            similarity: null,
+          },
+        ],
+      },
+    })
+  );
+  await page.goto('/explore/codevetter/starboard');
+  const match = page.getByRole('link', { name: /acme\/peer/ });
+  await expect(match.getByText('Metadata match', { exact: true })).toBeVisible();
+  await expect(match.getByText('0%', { exact: true })).toHaveCount(0);
+});
+
 test('repository intelligence reuses the app shell and omits discussion controls', async ({
   page,
 }, testInfo) => {
