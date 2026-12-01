@@ -54,6 +54,7 @@ export function createEndpointHealthRecorder(createClient = createAppHealthClien
 
   return (request, status, durationMs, env, ctx) => {
     if (!env || typeof env !== 'object') return;
+    if (env.APP_HEALTH_ENDPOINT_TELEMETRY !== '1') return;
     if (!new URL(request.url).pathname.startsWith('/api/')) return;
 
     const key =
