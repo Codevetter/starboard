@@ -114,6 +114,20 @@ describe('GET /api/repos/[repoId]/similar', () => {
     expect(mocks.auth).not.toHaveBeenCalled();
   });
 
+  it.each(['0', '-1', '1suffix', '9007199254740992'])(
+    'rejects noncanonical catalog-only repository ID %s before querying',
+    async (repoId) => {
+      const response = await GET(
+        new NextRequest(`http://localhost/api/repos/${repoId}/similar?catalogOnly=1`),
+        { params: Promise.resolve({ repoId }) }
+      );
+
+      expect(response.status).toBe(400);
+      expect(mocks.execute).not.toHaveBeenCalled();
+      expect(mocks.queryByRepoId).not.toHaveBeenCalled();
+    }
+  );
+
   it('rejects a private scope on the catalog-only route before reading session or data', async () => {
     const response = await GET(
       new NextRequest('http://localhost/api/repos/1/similar?catalogOnly=1&scope=user'),
@@ -168,50 +182,59 @@ describe('GET /api/repos/[repoId]/similar', () => {
     expect(mocks.auth).not.toHaveBeenCalled();
   });
 
-  it('returns admitted public metadata without a semantic score if the vector lookup fails', async () => {
-    vi.spyOn(console, 'warn').mockImplementationOnce(() => undefined);
-    mocks.queryByRepoId.mockRejectedValueOnce(new Error('Vector lookup unavailable'));
-    mocks.published.mockImplementation(
-      (id, name) => (id === 1 && name === 'acme/app') || (id === 2 && name === 'peer/store')
-    );
-    mocks.execute
-      .mockReset()
-      .mockResolvedValueOnce({
-        rows: [
-          {
-            full_name: 'acme/app',
-            description: 'A TypeScript commerce application',
-            topics: '["commerce"]',
-          },
-        ],
-      })
-      .mockResolvedValueOnce({
-        rows: [
-          { id: 2, full_name: 'peer/store', name: 'store', stargazers_count: 12_000, topics: '[]' },
-          {
-            id: 2,
-            full_name: 'different/store',
-            name: 'store',
-            stargazers_count: 12_000,
-            topics: '[]',
-          },
-        ],
+  it.each(['', '?catalogOnly=1'])(
+    'returns only admitted public metadata when vectors fail (%s)',
+    async (query) => {
+      vi.spyOn(console, 'warn').mockImplementationOnce(() => undefined);
+      mocks.queryByRepoId.mockRejectedValueOnce(new Error('Vector lookup unavailable'));
+      mocks.published.mockImplementation(
+        (id, name) => (id === 1 && name === 'acme/app') || (id === 2 && name === 'peer/store')
+      );
+      mocks.execute
+        .mockReset()
+        .mockResolvedValueOnce({
+          rows: [
+            {
+              full_name: 'acme/app',
+              description: 'A TypeScript commerce application',
+              topics: '["commerce"]',
+            },
+          ],
+        })
+        .mockResolvedValueOnce({
+          rows: [
+            {
+              id: 2,
+              full_name: 'peer/store',
+              name: 'store',
+              stargazers_count: 12_000,
+              topics: '[]',
+            },
+            {
+              id: 2,
+              full_name: 'different/store',
+              name: 'store',
+              stargazers_count: 12_000,
+              topics: '[]',
+            },
+          ],
+        });
+      const response = await GET(new NextRequest(`http://localhost/api/repos/1/similar${query}`), {
+        params: Promise.resolve({ repoId: '1' }),
       });
-    const response = await GET(new NextRequest('http://localhost/api/repos/1/similar'), {
-      params: Promise.resolve({ repoId: '1' }),
-    });
-    expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({
-      reason: 'metadata_fallback',
-      similar: [{ id: 2, full_name: 'peer/store', similarity: null }],
-    });
-    expect(mocks.execute).toHaveBeenNthCalledWith(2, {
-      sql: expect.stringContaining('repos_fts MATCH ?'),
-      args: [expect.stringContaining('commerce'), 1, 100],
-    });
-    expect(mocks.published).toHaveBeenCalledWith(2, 'different/store');
-    expect(mocks.auth).not.toHaveBeenCalled();
-  });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({
+        reason: 'metadata_fallback',
+        similar: [{ id: 2, full_name: 'peer/store', similarity: null }],
+      });
+      expect(mocks.execute).toHaveBeenNthCalledWith(2, {
+        sql: expect.stringContaining('repos_fts MATCH ?'),
+        args: [expect.stringContaining('commerce'), 1, 100],
+      });
+      expect(mocks.published).toHaveBeenCalledWith(2, 'different/store');
+      expect(mocks.auth).not.toHaveBeenCalled();
+    }
+  );
 
   it('never searches public metadata for an unadmitted seed', async () => {
     vi.spyOn(console, 'warn').mockImplementationOnce(() => undefined);

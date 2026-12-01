@@ -106,7 +106,7 @@ export async function GET(
   const repoId = parseInt(rawId, 10);
   if (
     Number.isNaN(repoId) ||
-    (catalogOnly && (!Number.isSafeInteger(repoId) || String(repoId) !== rawId))
+    (catalogOnly && (repoId <= 0 || !Number.isSafeInteger(repoId) || String(repoId) !== rawId))
   ) {
     return NextResponse.json({ error: 'Invalid repo ID' }, { status: 400 });
   }
