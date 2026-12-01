@@ -26,6 +26,29 @@ describe('optional API endpoint health', () => {
     expect(waitUntil).not.toHaveBeenCalled();
   });
 
+  it.each([undefined, 'true', '0'])(
+    'stays silent unless endpoint telemetry is explicitly enabled (%s)',
+    (enabled) => {
+      const createClient = vi.fn();
+      const observe = createEndpointHealthRecorder(createClient);
+      const waitUntil = vi.fn();
+
+      observe(
+        new Request('https://starboard.example/api/repos/123'),
+        200,
+        8,
+        {
+          APP_HEALTH_INGEST_KEY: 'synthetic-test-key',
+          ...(enabled === undefined ? {} : { APP_HEALTH_ENDPOINT_TELEMETRY: enabled }),
+        },
+        { waitUntil }
+      );
+
+      expect(createClient).not.toHaveBeenCalled();
+      expect(waitUntil).not.toHaveBeenCalled();
+    }
+  );
+
   it('records a safe normalized route template and approved endpoint fields', async () => {
     const events: unknown[] = [];
     const createClient = vi.fn(
@@ -40,6 +63,7 @@ describe('optional API endpoint health', () => {
     const env = {
       APP_HEALTH_INGEST_KEY: 'synthetic-test-key',
       APP_HEALTH_ENVIRONMENT: 'staging',
+      APP_HEALTH_ENDPOINT_TELEMETRY: '1',
     };
 
     observe(
@@ -103,7 +127,7 @@ describe('optional API endpoint health', () => {
       new Request('https://starboard.example/api/health'),
       200,
       8,
-      { APP_HEALTH_INGEST_KEY: 'synthetic-test-key' },
+      { APP_HEALTH_INGEST_KEY: 'synthetic-test-key', APP_HEALTH_ENDPOINT_TELEMETRY: '1' },
       {
         waitUntil: (promise: Promise<unknown>) => {
           delivery = promise;
@@ -136,7 +160,7 @@ describe('optional API endpoint health', () => {
       new Request('https://starboard.example/api/private-customer/secret-id?email=private'),
       200,
       3,
-      { APP_HEALTH_INGEST_KEY: 'synthetic-test-key' },
+      { APP_HEALTH_INGEST_KEY: 'synthetic-test-key', APP_HEALTH_ENDPOINT_TELEMETRY: '1' },
       {
         waitUntil: (promise: Promise<unknown>) => {
           delivery = promise;
@@ -178,7 +202,7 @@ describe('optional API endpoint health', () => {
 
     const response = await withTiming(async () => new Response('ok', { status: 200 }), observe)(
       new Request('https://starboard.example/api/repos/123?token=private'),
-      { APP_HEALTH_INGEST_KEY: 'synthetic-test-key' },
+      { APP_HEALTH_INGEST_KEY: 'synthetic-test-key', APP_HEALTH_ENDPOINT_TELEMETRY: '1' },
       {
         waitUntil: (promise: Promise<unknown>) => {
           delivery = promise;
