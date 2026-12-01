@@ -70,6 +70,61 @@ describe('GET /api/repos/[repoId]/similar', () => {
     expect(mocks.auth).not.toHaveBeenCalled();
   });
 
+  it('rejects a catalog-only seed before vector lookup when it is absent from the publication', async () => {
+    mocks.published.mockReturnValue(false);
+    const response = await GET(
+      new NextRequest('http://localhost/api/repos/1/similar?catalogOnly=1'),
+      { params: Promise.resolve({ repoId: '1' }) }
+    );
+
+    expect(response.status).toBe(404);
+    expect(mocks.published).toHaveBeenCalledWith(1, 'acme/app');
+    expect(mocks.queryByRepoId).not.toHaveBeenCalled();
+    expect(mocks.auth).not.toHaveBeenCalled();
+  });
+
+  it('excludes unpublished vector matches from the catalog-only response', async () => {
+    mocks.queryByRepoId.mockResolvedValueOnce([
+      { repoId: 3, distance: 0.1 },
+      { repoId: 2, distance: 0.2 },
+    ]);
+    mocks.published.mockImplementation((id: number) => id === 1 || id === 2);
+    mocks.execute
+      .mockReset()
+      .mockResolvedValueOnce({
+        rows: [{ name: 'app', full_name: 'acme/app', topics: '[]' }],
+      })
+      .mockResolvedValueOnce({
+        rows: [
+          { id: 3, full_name: 'fixture/unlisted' },
+          { id: 2, name: 'store', full_name: 'peer/store', topics: '[]' },
+        ],
+      });
+    const response = await GET(
+      new NextRequest('http://localhost/api/repos/1/similar?catalogOnly=1'),
+      { params: Promise.resolve({ repoId: '1' }) }
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      reason: 'semantic',
+      similar: [{ id: 2, full_name: 'peer/store', similarity: 0.8 }],
+    });
+    expect(mocks.published).toHaveBeenCalledWith(3, 'fixture/unlisted');
+    expect(mocks.auth).not.toHaveBeenCalled();
+  });
+
+  it('rejects a private scope on the catalog-only route before reading session or data', async () => {
+    const response = await GET(
+      new NextRequest('http://localhost/api/repos/1/similar?catalogOnly=1&scope=user'),
+      { params: Promise.resolve({ repoId: '1' }) }
+    );
+
+    expect(response.status).toBe(400);
+    expect(mocks.auth).not.toHaveBeenCalled();
+    expect(mocks.execute).not.toHaveBeenCalled();
+  });
+
   it('fails closed when session lookup fails for explicit user scope', async () => {
     mocks.auth.mockRejectedValueOnce(new Error('Auth unavailable'));
 
