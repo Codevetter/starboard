@@ -86,6 +86,13 @@ export async function GET(
   { params }: { params: Promise<{ repoId: string }> }
 ) {
   const scope = request.nextUrl.searchParams.get('scope') || 'global'; // "user" | "global"
+  const catalogOnly = request.nextUrl.searchParams.get('catalogOnly') === '1';
+  if (catalogOnly && scope !== 'global') {
+    return NextResponse.json(
+      { error: 'Public catalog results require global scope' },
+      { status: 400 }
+    );
+  }
   let userId: string | null = null;
   if (scope !== 'global') {
     try {
@@ -97,7 +104,10 @@ export async function GET(
 
   const { repoId: rawId } = await params;
   const repoId = parseInt(rawId, 10);
-  if (Number.isNaN(repoId)) {
+  if (
+    Number.isNaN(repoId) ||
+    (catalogOnly && (repoId <= 0 || !Number.isSafeInteger(repoId) || String(repoId) !== rawId))
+  ) {
     return NextResponse.json({ error: 'Invalid repo ID' }, { status: 400 });
   }
 
@@ -117,12 +127,34 @@ export async function GET(
                    r.language,
                    r.topics
             FROM repos r
-            WHERE r.id = ? ${knowledgePipelineEnabled() ? '' : 'AND EXISTS (SELECT 1 FROM repo_embeddings re WHERE re.repo_id = r.id)'}`,
+            WHERE r.id = ? ${catalogOnly || knowledgePipelineEnabled() ? '' : 'AND EXISTS (SELECT 1 FROM repo_embeddings re WHERE re.repo_id = r.id)'}`,
       args: [repoId],
     });
-    if (seed.rows.length === 0) {
+
+    const seedRow = seed.rows[0];
+    const publishedIdentity = catalogOnly
+      ? (await import('@/lib/public-repository-catalog')).hasPublishedRepositoryIdentity
+      : null;
+    if (
+      publishedIdentity &&
+      (!seedRow ||
+        typeof seedRow.full_name !== 'string' ||
+        !publishedIdentity(repoId, seedRow.full_name))
+    ) {
+      return NextResponse.json(
+        { error: 'Repository not found in public catalog' },
+        { status: 404 }
+      );
+    }
+    if (!seedRow) {
       return NextResponse.json({ similar: [], reason: 'no_embedding' });
     }
+
+    const metadataFallback = async () =>
+      NextResponse.json({
+        similar: await publicMetadataMatches(repoId, seedRow, limit),
+        reason: 'metadata_fallback',
+      });
 
     // 2. ANN search through the project-owned Cloudflare Vectorize index.
     let vectorMatches: RepoVectorMatch[];
@@ -133,10 +165,7 @@ export async function GET(
       console.warn(
         'Similar repositories used public metadata because semantic lookup was unavailable'
       );
-      return NextResponse.json({
-        similar: await publicMetadataMatches(repoId, seed.rows[0], limit),
-        reason: 'metadata_fallback',
-      });
+      return await metadataFallback();
     }
     const candidates = vectorMatches
       .filter((match) => match.repoId !== repoId && match.distance <= DIST_MAX)
@@ -146,7 +175,7 @@ export async function GET(
       }));
 
     if (candidates.length === 0) {
-      return NextResponse.json({ similar: [] });
+      return catalogOnly ? await metadataFallback() : NextResponse.json({ similar: [] });
     }
 
     // 3. Hydrate. Optionally restrict to user's own stars.
@@ -176,11 +205,17 @@ export async function GET(
         return db.execute({ sql, args: scope === 'global' ? chunk : [userId!, ...chunk] });
       })
     );
-    const hydratedRows = hydratedResults.flatMap((result) => result.rows);
+    const hydratedRows = hydratedResults
+      .flatMap((result) => result.rows)
+      .filter(
+        (row) =>
+          !publishedIdentity ||
+          (typeof row.full_name === 'string' && publishedIdentity(row.id as number, row.full_name))
+      );
+    if (catalogOnly && hydratedRows.length === 0) return await metadataFallback();
 
     // 4. Re-attach distance and rerank. Vector distance stays primary; shared
     // topics, language, and repo-description terms stabilize close semantic matches.
-    const seedRow = seed.rows[0];
     const seedTopics = new Set(parseTopics(seedRow.topics));
     const seedWords = wordSet(
       `${seedRow.full_name as string} ${seedRow.description as string | null}`
@@ -217,7 +252,9 @@ export async function GET(
       .slice(0, limit)
       .map(({ row, similarity }) => similarRepo(row, similarity));
 
-    return NextResponse.json({ similar: ordered });
+    return NextResponse.json(
+      catalogOnly ? { similar: ordered, reason: 'semantic' } : { similar: ordered }
+    );
   } catch (error) {
     console.error('Failed to fetch similar repos:', error);
     return NextResponse.json({ error: 'Failed to fetch similar repos' }, { status: 500 });
