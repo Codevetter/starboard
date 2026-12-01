@@ -4,10 +4,11 @@ import { db } from '@/db';
 import { auth } from '@/lib/auth';
 import { chunkForD1 } from '@/lib/d1-limits';
 import { mapRepoBaseRow } from '@/lib/repo-row-mapper';
-import { repoVectors } from '@/lib/repo-vectors';
+import { repoVectors, type RepoVectorMatch } from '@/lib/repo-vectors';
 import { knowledgePipelineEnabled } from '@/lib/knowledgebase';
+import { ftsSearchQuery } from '@/lib/search';
 
-const VEC_TOP_K = 100;
+const CANDIDATE_LIMIT = 100;
 const DIST_MAX = 0.62;
 const DEFAULT_LIMIT = 10;
 
@@ -32,6 +33,52 @@ function wordSet(value: string | null | undefined): Set<string> {
       .split(WORD_SEPARATOR_RE)
       .filter((word) => word.length >= 3)
   );
+}
+
+function similarRepo(row: Record<string, unknown>, similarity: number | null) {
+  return {
+    ...mapRepoBaseRow(row),
+    updated_at: row.repo_updated_at as string | null,
+    list_id: (row.list_id as number | null | undefined) ?? null,
+    collection_ids: row.collection_ids ? JSON.parse(row.collection_ids as string) : [],
+    tags: [],
+    similarity,
+  };
+}
+
+async function publicMetadataMatches(repoId: number, seed: Record<string, unknown>, limit: number) {
+  const { hasPublishedRepositoryIdentity } = await import('@/lib/public-repository-catalog');
+  if (
+    typeof seed.full_name !== 'string' ||
+    !hasPublishedRepositoryIdentity(repoId, seed.full_name)
+  ) {
+    return [];
+  }
+  const topics = parseTopics(seed.topics).join(' ');
+  const description = typeof seed.description === 'string' ? seed.description : '';
+  const query = ftsSearchQuery(`${topics} ${description}`.slice(0, 600));
+  if (!query) return [];
+
+  const result = await db.execute({
+    sql: `SELECT r.id, r.name, r.full_name, r.owner_login, r.owner_avatar,
+                 r.html_url, r.description, r.language, r.stargazers_count,
+                 r.archived, r.topics, r.repo_updated_at
+          FROM repos_fts
+          JOIN repos r ON r.id = repos_fts.rowid
+          WHERE repos_fts MATCH ? AND r.id != ? AND r.archived = 0
+            AND r.stargazers_count >= 5000 AND length(trim(r.description)) >= 30
+          ORDER BY bm25(repos_fts, 10.0, 14.0, 3.0, 1.5, 2.5), r.stargazers_count DESC, r.id
+          LIMIT ?`,
+    args: [query, repoId, CANDIDATE_LIMIT],
+  });
+  return result.rows
+    .filter(
+      (row) =>
+        typeof row.full_name === 'string' &&
+        hasPublishedRepositoryIdentity(row.id as number, row.full_name)
+    )
+    .slice(0, limit)
+    .map((row) => similarRepo(row, null));
 }
 
 export async function GET(
@@ -78,7 +125,20 @@ export async function GET(
     }
 
     // 2. ANN search through the project-owned Cloudflare Vectorize index.
-    const candidates = (await repoVectors().queryByRepoId(repoId, VEC_TOP_K))
+    let vectorMatches: RepoVectorMatch[];
+    try {
+      vectorMatches = await repoVectors().queryByRepoId(repoId, CANDIDATE_LIMIT);
+    } catch (error) {
+      if (scope !== 'global') throw error;
+      console.warn(
+        'Similar repositories used public metadata because semantic lookup was unavailable'
+      );
+      return NextResponse.json({
+        similar: await publicMetadataMatches(repoId, seed.rows[0], limit),
+        reason: 'metadata_fallback',
+      });
+    }
+    const candidates = vectorMatches
       .filter((match) => match.repoId !== repoId && match.distance <= DIST_MAX)
       .map((match) => ({
         repo_id: match.repoId,
@@ -155,16 +215,7 @@ export async function GET(
       })
       .sort((a, b) => b.score - a.score)
       .slice(0, limit)
-      .map(({ row, similarity }) => ({
-        ...mapRepoBaseRow(row as Record<string, unknown>),
-        updated_at: row.repo_updated_at as string | null,
-        list_id: (row.list_id as number | null | undefined) ?? null,
-        collection_ids: row.collection_ids
-          ? JSON.parse((row.collection_ids as string) || '[]')
-          : [],
-        tags: [],
-        similarity,
-      }));
+      .map(({ row, similarity }) => similarRepo(row, similarity));
 
     return NextResponse.json({ similar: ordered });
   } catch (error) {
