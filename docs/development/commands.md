@@ -44,6 +44,19 @@ The `--webpack` flag remains the verified OpenNext production build path.
 | `pnpm db:seed-popular` | `tsx scripts/seed-popular.ts` — fully reconcile and add missing popular repos (≥5k stars) |
 | `pnpm db:enrich-tools` | `tsx scripts/enrich-tools.ts` — SBOM/tree/manifest tool detection |
 
+### Offline repository similarity
+
+Use Node 22.13 or newer and private local paths. Build a new immutable snapshot from complete Vectorize NDJSON and the matching JSON array of eligible repository IDs. Give each refresh a new filename. The previous file remains available for rollback.
+
+```sh
+node scripts/local-repo-vectors.mjs build snapshot.sqlite catalog-ids.json < vectors.ndjson
+node scripts/local-repo-vectors.mjs verify snapshot.sqlite catalog-ids.json
+node scripts/local-repo-vectors.mjs query snapshot.sqlite visible-repo-ids.json REPO_ID 10
+node scripts/local-repo-vectors.mjs query snapshot.sqlite visible-repo-ids.json - 10 < query-vector.json
+```
+
+For a scoped search, supply only IDs the caller can currently access. The local operator supplies this list and controls the snapshot. A full catalog list grants access to all its rows. Each query computes cosine distance locally. Keep snapshots, vectors and ID files outside the checkout and public assets.
+
 ## Testing
 
 | Command | Purpose |
