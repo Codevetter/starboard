@@ -190,6 +190,28 @@ describe('generated Worker document cache boundary', () => {
     }
   );
 
+  it.each([
+    ['GET', '/tools/unregistered-example', {}],
+    ['GET', '/tools/GITHUB-ACTIONS', { cookie: 'authjs.session-token=fixture' }],
+    ['HEAD', '/tools/an-alias', {}],
+    ['GET', '/tools/an-alias', { rsc: '1' }],
+  ] as Array<[string, string, Record<string, string>]>)(
+    'keeps fallback tool documents private for %s %s',
+    async (method, path, headers) => {
+      openNextStub.handler = () =>
+        html('original fallback page', {
+          'cache-control': 'public, s-maxage=31536000',
+          'cdn-cache-control': 'public, max-age=3600',
+        });
+      const response = await fetchDocument(path, headers, method);
+      expect(response.status).toBe(200);
+      expect(response.headers.get('cache-control')).toContain('private, no-cache, no-store');
+      expect(response.headers.has('cdn-cache-control')).toBe(false);
+      expect(match).not.toHaveBeenCalled();
+      expect(put).not.toHaveBeenCalled();
+    }
+  );
+
   it.each(['POST', 'HEAD'])('does not cache %s requests', async (method) => {
     openNextStub.handler = () => html('upstream');
     await fetchDocument('/discover', {}, method);

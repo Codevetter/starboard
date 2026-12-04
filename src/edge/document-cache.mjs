@@ -1,3 +1,28 @@
+import { listPublicToolDefinitions } from '../lib/repo-tools.ts';
+
+const publishedToolPaths = new Set(listPublicToolDefinitions().map(({ key }) => `/tools/${key}`));
+
+// OpenNext uses its dummy incremental cache for dynamic fallback keys. Keep
+// their original HTTP policy as well, including signed HTML and Flight reads.
+export function isUnlistedToolDocument(request) {
+  if (request.method !== 'GET' && request.method !== 'HEAD') return false;
+  const { pathname } = new URL(request.url);
+  return /^\/tools\/[^/]+$/.test(pathname) && !publishedToolPaths.has(pathname);
+}
+
+export function privateToolDocument(response) {
+  if (response.status !== 200) return response;
+  const headers = new Headers(response.headers);
+  headers.set('Cache-Control', 'private, no-cache, no-store, max-age=0, must-revalidate');
+  headers.delete('CDN-Cache-Control');
+  headers.delete('Cloudflare-CDN-Cache-Control');
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
 const CACHEABLE_DOCUMENT_PATHS = new Set([
   '/',
   '/discover',
