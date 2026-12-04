@@ -123,6 +123,46 @@ test('public repository catalog links eligible source pages and matching sitemap
   });
 });
 
+test('repository evidence loads when viewed and its links navigate on demand', async ({ page }) => {
+  const details = new Set<string>();
+  const prefetched: string[] = [];
+  page.on('request', (request) => {
+    const { pathname } = new URL(request.url());
+    const endpoint = pathname.match(/^\/api\/repos\/10270250\/(similar|tools|star-history)$/);
+    if (endpoint) details.add(endpoint[1]);
+    if (
+      request.headers().rsc === '1' &&
+      (pathname === '/discover' || pathname === '/login' || pathname.startsWith('/tools/'))
+    ) {
+      prefetched.push(pathname);
+    }
+  });
+  await page.addInitScript(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+  });
+  await Promise.all([
+    page.waitForResponse((response) => new URL(response.url()).pathname === '/api/repos/lookup'),
+    page.goto('/explore/react/react'),
+  ]);
+  const evidence = page.getByRole('heading', { name: 'Detected tools' });
+  await evidence.scrollIntoViewIfNeeded();
+  // Let the existing 450 ms hydration delay pass while the tab is backgrounded.
+  await page.waitForTimeout(750);
+  expect([...details]).toEqual([]);
+  expect(prefetched).toEqual([]);
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect.poll(() => [...details].sort()).toEqual(['similar', 'star-history', 'tools']);
+  expect(prefetched).toEqual([]);
+  await page.getByRole('link', { name: 'Back to Discover' }).click();
+  await expect(page).toHaveURL(/\/discover$/);
+  await page.getByRole('link', { name: 'Connect GitHub', exact: true }).first().click();
+  await expect(page).toHaveURL(/\/login(?:\?|$)/);
+  await expect(page.getByRole('button', { name: 'Continue with GitHub' })).toBeVisible();
+});
+
 test('protected HTML is private and contains no serialized session credentials', async ({
   request,
   page,

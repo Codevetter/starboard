@@ -472,7 +472,9 @@ export function TopBar(props: TopBarProps) {
         <UserMenu session={session} userAvatar={userAvatar} />
       ) : (
         <Button asChild size="sm" className="shrink-0">
-          <Link href="/login">Connect GitHub</Link>
+          <Link href="/login" prefetch={false}>
+            Connect GitHub
+          </Link>
         </Button>
       )}
     </header>
