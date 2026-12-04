@@ -2,12 +2,31 @@ import { listPublicToolDefinitions } from '../lib/repo-tools.ts';
 
 const publishedToolPaths = new Set(listPublicToolDefinitions().map(({ key }) => `/tools/${key}`));
 
-// OpenNext uses its dummy incremental cache for dynamic fallback keys. Keep
-// their original HTTP policy as well, including signed HTML and Flight reads.
-export function isUnlistedToolDocument(request) {
+function isFlightRequest(request) {
+  return (
+    request.headers.has('rsc') ||
+    request.headers.has('next-router-state-tree') ||
+    request.headers.has('next-router-prefetch') ||
+    request.headers.has('next-router-segment-prefetch') ||
+    request.headers.has('next-url') ||
+    new URL(request.url).searchParams.has('_rsc')
+  );
+}
+
+// Only canonical anonymous HTML requests can reuse a versioned tool shell.
+// OpenNext otherwise marks even signed or Flight fallback responses public.
+export function needsPrivateToolDocument(request) {
   if (request.method !== 'GET' && request.method !== 'HEAD') return false;
-  const { pathname } = new URL(request.url);
-  return /^\/tools\/[^/]+$/.test(pathname) && !publishedToolPaths.has(pathname);
+  const { pathname, search } = new URL(request.url);
+  if (!/^\/tools\/[^/]+$/.test(pathname)) return false;
+  return (
+    !publishedToolPaths.has(pathname) ||
+    request.method !== 'GET' ||
+    Boolean(search) ||
+    hasAuthCookie(request) ||
+    request.headers.has('authorization') ||
+    isFlightRequest(request)
+  );
 }
 
 export function privateToolDocument(response) {
@@ -151,15 +170,7 @@ function nonCacheableResponse(response) {
 export async function serveCachedDocument(request, env, ctx, openNext) {
   // Next navigation and prefetch requests need their original Flight response,
   // even when an anonymous HTML copy of the same URL is warm.
-  if (
-    request.headers.has('rsc') ||
-    request.headers.has('next-router-state-tree') ||
-    request.headers.has('next-router-prefetch') ||
-    request.headers.has('next-router-segment-prefetch') ||
-    request.headers.has('next-url') ||
-    new URL(request.url).searchParams.has('_rsc')
-  )
-    return openNext.fetch(request, env, ctx);
+  if (isFlightRequest(request)) return openNext.fetch(request, env, ctx);
   const asset = await serveLandingAsset(request, env);
   if (asset) return asset;
   const cache = caches.default;

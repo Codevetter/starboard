@@ -191,6 +191,11 @@ describe('generated Worker document cache boundary', () => {
   );
 
   it.each([
+    ['GET', '/tools/github-actions', { cookie: 'authjs.session-token=fixture' }],
+    ['GET', '/tools/github-actions', { authorization: 'Bearer fixture' }],
+    ['GET', '/tools/github-actions', { rsc: '1' }],
+    ['GET', '/tools/github-actions?tracking=example', {}],
+    ['HEAD', '/tools/github-actions', {}],
     ['GET', '/tools/unregistered-example', {}],
     ['GET', '/tools/GITHUB-ACTIONS', { cookie: 'authjs.session-token=fixture' }],
     ['HEAD', '/tools/an-alias', {}],
