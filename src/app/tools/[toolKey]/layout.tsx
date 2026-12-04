@@ -1,5 +1,13 @@
 import type { Metadata } from 'next';
-import { getToolDefinition } from '@/lib/repo-tools';
+import { connection } from 'next/server';
+import { getToolDefinition, listPublicToolDefinitions } from '@/lib/repo-tools';
+
+// Repository evidence and session state are fetched by the client. These
+// build-time pages contain only the public tool identity and the shared UI.
+export function generateStaticParams() {
+  return listPublicToolDefinitions().map(({ key }) => ({ toolKey: key }));
+}
+
 export async function generateMetadata({
   params,
 }: {
@@ -7,6 +15,8 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { toolKey } = await params;
   const tool = getToolDefinition(toolKey);
+  // A noncanonical alias or an unregistered tool still takes the live path.
+  if (tool?.key !== toolKey) await connection();
   return {
     title: tool?.name ?? toolKey,
     description: `Public repository evidence for ${tool?.name ?? toolKey}`,

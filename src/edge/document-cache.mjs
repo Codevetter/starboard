@@ -124,6 +124,17 @@ function nonCacheableResponse(response) {
 }
 
 export async function serveCachedDocument(request, env, ctx, openNext) {
+  // Next navigation and prefetch requests need their original Flight response,
+  // even when an anonymous HTML copy of the same URL is warm.
+  if (
+    request.headers.has('rsc') ||
+    request.headers.has('next-router-state-tree') ||
+    request.headers.has('next-router-prefetch') ||
+    request.headers.has('next-router-segment-prefetch') ||
+    request.headers.has('next-url') ||
+    new URL(request.url).searchParams.has('_rsc')
+  )
+    return openNext.fetch(request, env, ctx);
   const asset = await serveLandingAsset(request, env);
   if (asset) return asset;
   const cache = caches.default;
