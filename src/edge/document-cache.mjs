@@ -126,6 +126,12 @@ function nonCacheableResponse(response) {
 export async function serveCachedDocument(request, env, ctx, openNext) {
   const asset = await serveLandingAsset(request, env);
   if (asset) return asset;
+  // Explore opts into force-dynamic SSR and never populates the document cache.
+  const pathname = new URL(request.url).pathname;
+  if (pathname === '/explore' || pathname.startsWith('/explore/')) {
+    const response = await openNext.fetch(request, env, ctx);
+    return nonCacheableResponse(response) ?? response;
+  }
   const cache = caches.default;
   const cacheKey = cacheKeyFor(request, env.CF_VERSION_METADATA?.id ?? 'local');
   const cached = await cache.match(cacheKey);
