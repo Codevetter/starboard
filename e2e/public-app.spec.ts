@@ -132,7 +132,7 @@ test('repository evidence loads when viewed and its links navigate on demand', a
     if (endpoint) details.add(endpoint[1]);
     if (
       request.headers().rsc === '1' &&
-      (pathname === '/discover' || pathname.startsWith('/tools/'))
+      (pathname === '/discover' || pathname === '/login' || pathname.startsWith('/tools/'))
     ) {
       prefetched.push(pathname);
     }
@@ -158,6 +158,9 @@ test('repository evidence loads when viewed and its links navigate on demand', a
   expect(prefetched).toEqual([]);
   await page.getByRole('link', { name: 'Back to Discover' }).click();
   await expect(page).toHaveURL(/\/discover$/);
+  await page.getByRole('link', { name: 'Connect GitHub', exact: true }).first().click();
+  await expect(page).toHaveURL(/\/login(?:\?|$)/);
+  await expect(page.getByRole('button', { name: 'Continue with GitHub' })).toBeVisible();
 });
 
 test('protected HTML is private and contains no serialized session credentials', async ({
