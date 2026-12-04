@@ -34,7 +34,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { useSession } from 'next-auth/react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import useSWR from 'swr';
 
 import { Badge } from '@/components/ui/badge';
@@ -129,15 +129,40 @@ function useRepoPageData(
   initialRepoTools?: RepoToolsResponse
 ) {
   const { repo, isLoading, error } = useRepoDetail(repoSlug, initialRepo);
-  const [secondaryReady, setSecondaryReady] = useState(false);
+  const sectionRef = useRef<HTMLDivElement>(null);
+  const [readyRepoId, setReadyRepoId] = useState<number | null>(null);
+  const repoId = repo?.id;
   useEffect(() => {
-    if (!repo?.id) {
-      setSecondaryReady(false);
-      return;
-    }
-    const timer = window.setTimeout(() => setSecondaryReady(true), 450);
-    return () => window.clearTimeout(timer);
-  }, [repo?.id]);
+    const section = sectionRef.current;
+    if (!section || !repoId || readyRepoId === repoId) return;
+    let observer: IntersectionObserver | undefined;
+    let nearSection = false;
+    const loadWhenVisible = () => {
+      if (nearSection && document.visibilityState !== 'hidden') setReadyRepoId(repoId);
+    };
+    const timer = window.setTimeout(() => {
+      document.addEventListener('visibilitychange', loadWhenVisible);
+      if (typeof IntersectionObserver === 'undefined') {
+        nearSection = true;
+        loadWhenVisible();
+        return;
+      }
+      observer = new IntersectionObserver(
+        ([entry]) => {
+          nearSection = entry.isIntersecting;
+          loadWhenVisible();
+        },
+        { rootMargin: '0px 0px 96px' }
+      );
+      observer.observe(section);
+    }, 450);
+    return () => {
+      window.clearTimeout(timer);
+      observer?.disconnect();
+      document.removeEventListener('visibilitychange', loadWhenVisible);
+    };
+  }, [repoId, readyRepoId]);
+  const secondaryReady = readyRepoId === repoId;
 
   const { similar, isLoading: similarLoading } = useSimilarRepos(repo?.id, 8, secondaryReady);
   const { data: starHistory } = useSWR<StarHistoryResponse>(
@@ -151,7 +176,7 @@ function useRepoPageData(
     { revalidateOnFocus: false, dedupingInterval: 60_000, fallbackData: initialRepoTools }
   );
 
-  return { repo, isLoading, error, similar, similarLoading, starHistory, repoTools };
+  return { repo, isLoading, error, similar, similarLoading, starHistory, repoTools, sectionRef };
 }
 
 export default function RepositoryDetail({
@@ -166,7 +191,7 @@ export default function RepositoryDetail({
   const { status } = useSession();
   const isAuthenticated = status === 'authenticated';
 
-  const { repo, isLoading, error, similar, similarLoading, starHistory, repoTools } =
+  const { repo, isLoading, error, similar, similarLoading, starHistory, repoTools, sectionRef } =
     useRepoPageData(repoSlug, initialRepo, initialRepoTools);
 
   if (isLoading) return <PageSkeleton />;
@@ -180,8 +205,10 @@ export default function RepositoryDetail({
       />
       <div className="mx-auto max-w-3xl p-4 md:p-6">
         <RepoHeaderCard repo={repo} isAuthenticated={isAuthenticated} />
-        <RepoSecondaryData starHistory={starHistory} repoTools={repoTools} />
-        <SimilarReposSection similar={similar} similarLoading={similarLoading} />
+        <div ref={sectionRef}>
+          <RepoSecondaryData starHistory={starHistory} repoTools={repoTools} />
+          <SimilarReposSection similar={similar} similarLoading={similarLoading} />
+        </div>
       </div>
     </main>
   );
