@@ -33,10 +33,14 @@ const ELIGIBLE_REPO_SQL = 'r.id IN (SELECT CAST(value AS INTEGER) FROM json_each
 
 async function resolveEligibleRepoIds(): Promise<string> {
   const result = await db.execute({
-    sql: ELIGIBLE_REPO_UNION_SQL,
+    sql: `SELECT json_group_array(id) AS ids FROM (${ELIGIBLE_REPO_UNION_SQL})`,
     args: [MIN_STARS_FLOOR],
   });
-  return JSON.stringify(result.rows.map((row) => row.id as number));
+  // Every downstream query already binds this JSON. Keep the IDs inside D1
+  // until they are compact, including SQLite's empty-set representation [].
+  const ids = result.rows[0]?.ids;
+  if (typeof ids !== 'string') throw new Error('Discover eligibility query returned no ID set');
+  return ids;
 }
 const STAR_GROWTH_30D_SQL = `CASE
   WHEN (SELECT COUNT(*) FROM repo_star_snapshots count_snapshots

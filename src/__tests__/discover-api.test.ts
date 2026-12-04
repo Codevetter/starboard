@@ -27,6 +27,7 @@ import { GET } from '@/app/api/discover/route';
 describe('GET /api/discover', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.execute.mockReset();
     mocks.auth.mockResolvedValue({ user: { githubId: 'user-1' } });
     mocks.embed.mockResolvedValue([[0.1, 0.2]]);
     mocks.vectorQuery.mockResolvedValue([]);
@@ -57,6 +58,7 @@ describe('GET /api/discover', () => {
         },
       ],
     });
+    mocks.execute.mockResolvedValueOnce({ rows: [{ ids: '[1]' }] });
     mocks.batch.mockResolvedValue([
       { rows: [{ total: 1 }] },
       { rows: [['TypeScript', 1]] },
@@ -205,6 +207,7 @@ describe('GET /api/discover', () => {
       const arg = call[0];
       return typeof arg === 'string' ? arg : (arg as { sql: string }).sql;
     });
+    expect(calls[0]).toMatch(/SELECT json_group_array\(id\) AS ids FROM \(SELECT/i);
     const allSql = calls.join('\n');
     const unionOccurrences = allSql.match(/UNION\s+SELECT[\s\S]*?user_repos/gi) ?? [];
 
