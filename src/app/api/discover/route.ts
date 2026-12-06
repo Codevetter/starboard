@@ -43,9 +43,9 @@ async function resolveEligibleRepoIds(): Promise<string> {
   return ids;
 }
 const STAR_GROWTH_30D_SQL = `CASE
-  WHEN (SELECT COUNT(*) FROM repo_star_snapshots count_snapshots
+  WHEN EXISTS (SELECT 1 FROM repo_star_snapshots count_snapshots
         WHERE count_snapshots.repo_id = r.id
-          AND count_snapshots.captured_at >= datetime('now', '-30 days')) >= 2
+          AND count_snapshots.captured_at >= datetime('now', '-30 days') LIMIT 1 OFFSET 1)
   THEN
     (SELECT latest.stargazers_count FROM repo_star_snapshots latest
      WHERE latest.repo_id = r.id AND latest.captured_at >= datetime('now', '-30 days')
