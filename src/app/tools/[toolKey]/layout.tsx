@@ -1,5 +1,12 @@
 import type { Metadata } from 'next';
-import { getToolDefinition } from '@/lib/repo-tools';
+import { getToolDefinition, listPublicToolDefinitions } from '@/lib/repo-tools';
+
+// Repository evidence and session state are fetched by the client. These
+// build-time pages contain only the public tool identity and the shared UI.
+export function generateStaticParams() {
+  return listPublicToolDefinitions().map(({ key }) => ({ toolKey: key }));
+}
+
 export async function generateMetadata({
   params,
 }: {

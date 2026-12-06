@@ -17,6 +17,8 @@ import { withTiming } from './timing.mjs';
 import {
   isCacheableDocumentPath,
   hasAuthCookie,
+  needsPrivateToolDocument,
+  privateDocumentResponse,
   serveCachedDocument,
 } from './src/edge/document-cache.mjs';
 import { handleAgentEdge, withApiJsonNotFound } from './agent-edge.mjs';
@@ -57,6 +59,10 @@ const worker = {
       // `withApiJsonNotFound` is applied on the way back out: Next.js owns the
       // route table, so only its 404 (not an edge guess) turns into a JSON
       // error body for `/api/*`.
+      if (needsPrivateToolDocument(request)) {
+        const response = privateDocumentResponse(await openNext.fetch(request, env, ctx));
+        return publicDiscoveryHeaders(request, response);
+      }
       if (request.method !== 'GET') {
         return publicDiscoveryHeaders(
           request,

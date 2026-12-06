@@ -1,3 +1,46 @@
+import { listPublicToolDefinitions } from '../lib/repo-tools.ts';
+
+const publishedToolPaths = new Set(listPublicToolDefinitions().map(({ key }) => `/tools/${key}`));
+
+function isFlightRequest(request) {
+  return (
+    request.headers.has('rsc') ||
+    request.headers.has('next-router-state-tree') ||
+    request.headers.has('next-router-prefetch') ||
+    request.headers.has('next-router-segment-prefetch') ||
+    request.headers.has('next-url') ||
+    new URL(request.url).searchParams.has('_rsc')
+  );
+}
+
+// Only canonical anonymous HTML requests can reuse a versioned tool shell.
+// OpenNext otherwise marks even signed or Flight fallback responses public.
+export function needsPrivateToolDocument(request) {
+  if (request.method !== 'GET' && request.method !== 'HEAD') return false;
+  const { pathname, search } = new URL(request.url);
+  if (!/^\/tools\/[^/]+$/.test(pathname)) return false;
+  return (
+    !publishedToolPaths.has(pathname) ||
+    request.method !== 'GET' ||
+    Boolean(search) ||
+    hasAuthCookie(request) ||
+    request.headers.has('authorization') ||
+    isFlightRequest(request)
+  );
+}
+
+export function privateDocumentResponse(response) {
+  const headers = new Headers(response.headers);
+  headers.set('Cache-Control', 'private, no-cache, no-store, max-age=0, must-revalidate');
+  headers.delete('CDN-Cache-Control');
+  headers.delete('Cloudflare-CDN-Cache-Control');
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
 const CACHEABLE_DOCUMENT_PATHS = new Set([
   '/',
   '/discover',
@@ -124,6 +167,10 @@ function nonCacheableResponse(response) {
 }
 
 export async function serveCachedDocument(request, env, ctx, openNext) {
+  // Next navigation and prefetch requests need their original Flight response,
+  // even when an anonymous HTML copy of the same URL is warm.
+  if (isFlightRequest(request))
+    return privateDocumentResponse(await openNext.fetch(request, env, ctx));
   const asset = await serveLandingAsset(request, env);
   if (asset) return asset;
   // Explore opts into force-dynamic SSR and never populates the document cache.

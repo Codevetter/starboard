@@ -186,6 +186,93 @@ describe('generated Worker document cache boundary', () => {
     expect(openNextStub.calls).toEqual(['/discover', '/discover']);
   });
 
+  it.each([
+    ['', { rsc: '1' }],
+    ['', { 'next-router-state-tree': 'fixture' }],
+    ['', { 'next-router-prefetch': '1' }],
+    ['', { 'next-router-segment-prefetch': '/_tree' }],
+    ['', { 'next-url': '/tools' }],
+    ['?_rsc=example', {}],
+  ] as Array<[string, Record<string, string>]>)(
+    'bypasses a warm tool document for Next navigation %s %j',
+    async (search, headers) => {
+      openNextStub.handler = () => html('public tool shell');
+      await fetchDocument('/tools/github-actions');
+      await Promise.all(pending);
+      match.mockClear();
+      put.mockClear();
+      openNextStub.handler = () =>
+        new Response('flight payload', {
+          headers: {
+            'content-type': 'text/x-component',
+            'cdn-cache-control': 'public',
+            'cache-control': 'public',
+          },
+        });
+      const response = await fetchDocument(`/tools/github-actions${search}`, headers);
+      expect(response.headers.get('cache-control')).toContain('private');
+      expect(response.headers.has('cdn-cache-control')).toBe(false);
+      expect(await response.text()).toBe('flight payload');
+      expect(response.headers.get('content-type')).toBe('text/x-component');
+      expect(match).not.toHaveBeenCalled();
+      expect(put).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each([
+    ['GET', '/tools/github-actions', { cookie: 'authjs.session-token=fixture' }],
+    ['GET', '/tools/github-actions', { authorization: 'Bearer fixture' }],
+    ['GET', '/tools/github-actions', { rsc: '1' }],
+    ['GET', '/tools/github-actions?tracking=example', {}],
+    ['HEAD', '/tools/github-actions', {}],
+    ['GET', '/tools/unregistered-example', {}],
+    ['GET', '/tools/GITHUB-ACTIONS', { cookie: 'authjs.session-token=fixture' }],
+    ['HEAD', '/tools/an-alias', {}],
+    ['GET', '/tools/an-alias', { rsc: '1' }],
+  ] as Array<[string, string, Record<string, string>]>)(
+    'keeps fallback tool documents private for %s %s',
+    async (method, path, headers) => {
+      openNextStub.handler = () =>
+        html('original fallback page', {
+          'cache-control': 'public, s-maxage=31536000',
+          'cdn-cache-control': 'public, max-age=3600',
+        });
+      const response = await fetchDocument(path, headers, method);
+      expect(response.status).toBe(200);
+      expect(response.headers.get('cache-control')).toContain('private, no-cache, no-store');
+      expect(response.headers.has('cdn-cache-control')).toBe(false);
+      expect(match).not.toHaveBeenCalled();
+      expect(put).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each([304, 307, 404])(
+    'makes non-200 private tool variants uncacheable (%s)',
+    async (status) => {
+      openNextStub.handler = () =>
+        new Response(status === 304 ? null : 'original', {
+          status,
+          headers: {
+            'cache-control': 'public, max-age=600',
+            'cdn-cache-control': 'public',
+            'cloudflare-cdn-cache-control': 'public',
+            location: '/tools',
+          },
+        });
+      const response = await fetchDocument('/tools/github-actions', {
+        authorization: 'Bearer fixture',
+      });
+      expect(response.status).toBe(status);
+      expect(response.headers.get('location')).toBe('/tools');
+      expect(await response.text()).toBe(status === 304 ? '' : 'original');
+      expect(response.headers.get('cache-control')).toContain('private');
+      expect(response.headers.has('cdn-cache-control')).toBe(false);
+      expect(response.headers.has('cloudflare-cdn-cache-control')).toBe(false);
+      expect(match).not.toHaveBeenCalled();
+      expect(put).not.toHaveBeenCalled();
+    }
+  );
+
   it.each(['POST', 'HEAD'])('does not cache %s requests', async (method) => {
     openNextStub.handler = () => html('upstream');
     await fetchDocument('/discover', {}, method);
