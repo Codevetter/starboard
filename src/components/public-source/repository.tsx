@@ -127,6 +127,7 @@ export function RepoHeaderCard({ repo, isAuthenticated }: RepoHeaderCardProps) {
     <>
       <Link
         href={backHref}
+        prefetch={false}
         className="mb-5 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
       >
         <ArrowLeft className="size-4" />
@@ -255,7 +256,9 @@ export function RepoSecondaryData({ starHistory, repoTools }: RepoSecondaryDataP
                   className={confidenceClass(tool.confidence)}
                   title={`${tool.confidence}% confidence from ${tool.sources.join(', ')}`}
                 >
-                  <Link href={`/tools/${encodeURIComponent(tool.toolKey)}`}>{tool.toolName}</Link>
+                  <Link href={`/tools/${encodeURIComponent(tool.toolKey)}`} prefetch={false}>
+                    {tool.toolName}
+                  </Link>
                 </Badge>
               ))}
             </div>
@@ -296,6 +299,7 @@ export function SimilarRepoCard({ repo }: SimilarRepoCardProps) {
     <Link
       key={repo.id}
       href={`/explore/${repo.full_name}`}
+      prefetch={false}
       className="group rounded-xl border bg-card p-3 transition-colors hover:bg-accent/50"
     >
       <div className="flex items-start gap-2">

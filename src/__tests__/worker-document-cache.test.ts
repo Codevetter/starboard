@@ -66,6 +66,27 @@ describe('generated Worker document cache boundary', () => {
     }
   );
 
+  it.each(['/explore', '/explore/example/repo'])(
+    'renders fresh Explore HTML without a Cache API read on %s',
+    async (path) => {
+      openNextStub.handler = () =>
+        html('current repository', { 'cache-control': 'private, no-store' });
+      const headers = { 'user-agent': 'Mozilla/5.0 Version/18.0 Safari/605.1.15' };
+      const first = await fetchDocument(path, headers);
+      openNextStub.handler = () =>
+        html('updated repository', { 'cache-control': 'private, no-store' });
+      const second = await fetchDocument(path, headers);
+      expect(await first.text()).toBe('current repository');
+      expect(await second.text()).toBe('updated repository');
+      expect(second.headers.get('cache-control')).toBe('private, no-store');
+      expect(second.headers.get('vary')).toContain('Accept-Encoding');
+      expect(second.headers.has('x-edge-cache')).toBe(false);
+      expect(openNextStub.calls).toEqual([path, path]);
+      expect(match).not.toHaveBeenCalled();
+      expect(put).not.toHaveBeenCalled();
+    }
+  );
+
   it.each([
     'authjs.session-token=fixture',
     '__Secure-authjs.session-token=fixture',
