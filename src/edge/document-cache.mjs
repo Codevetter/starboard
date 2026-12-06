@@ -29,8 +29,7 @@ export function needsPrivateToolDocument(request) {
   );
 }
 
-export function privateToolDocument(response) {
-  if (response.status !== 200) return response;
+export function privateDocumentResponse(response) {
   const headers = new Headers(response.headers);
   headers.set('Cache-Control', 'private, no-cache, no-store, max-age=0, must-revalidate');
   headers.delete('CDN-Cache-Control');
@@ -170,7 +169,8 @@ function nonCacheableResponse(response) {
 export async function serveCachedDocument(request, env, ctx, openNext) {
   // Next navigation and prefetch requests need their original Flight response,
   // even when an anonymous HTML copy of the same URL is warm.
-  if (isFlightRequest(request)) return openNext.fetch(request, env, ctx);
+  if (isFlightRequest(request))
+    return privateDocumentResponse(await openNext.fetch(request, env, ctx));
   const asset = await serveLandingAsset(request, env);
   if (asset) return asset;
   // Explore opts into force-dynamic SSR and never populates the document cache.

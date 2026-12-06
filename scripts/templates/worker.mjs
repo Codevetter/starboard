@@ -18,7 +18,7 @@ import {
   isCacheableDocumentPath,
   hasAuthCookie,
   needsPrivateToolDocument,
-  privateToolDocument,
+  privateDocumentResponse,
   serveCachedDocument,
 } from './src/edge/document-cache.mjs';
 import { handleAgentEdge, withApiJsonNotFound } from './agent-edge.mjs';
@@ -60,7 +60,7 @@ const worker = {
       // route table, so only its 404 (not an edge guess) turns into a JSON
       // error body for `/api/*`.
       if (needsPrivateToolDocument(request)) {
-        const response = privateToolDocument(await openNext.fetch(request, env, ctx));
+        const response = privateDocumentResponse(await openNext.fetch(request, env, ctx));
         return publicDiscoveryHeaders(request, response);
       }
       if (request.method !== 'GET') {

@@ -202,8 +202,16 @@ describe('generated Worker document cache boundary', () => {
       match.mockClear();
       put.mockClear();
       openNextStub.handler = () =>
-        new Response('flight payload', { headers: { 'content-type': 'text/x-component' } });
+        new Response('flight payload', {
+          headers: {
+            'content-type': 'text/x-component',
+            'cdn-cache-control': 'public',
+            'cache-control': 'public',
+          },
+        });
       const response = await fetchDocument(`/tools/github-actions${search}`, headers);
+      expect(response.headers.get('cache-control')).toContain('private');
+      expect(response.headers.has('cdn-cache-control')).toBe(false);
       expect(await response.text()).toBe('flight payload');
       expect(response.headers.get('content-type')).toBe('text/x-component');
       expect(match).not.toHaveBeenCalled();
@@ -233,6 +241,33 @@ describe('generated Worker document cache boundary', () => {
       expect(response.status).toBe(200);
       expect(response.headers.get('cache-control')).toContain('private, no-cache, no-store');
       expect(response.headers.has('cdn-cache-control')).toBe(false);
+      expect(match).not.toHaveBeenCalled();
+      expect(put).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each([304, 307, 404])(
+    'makes non-200 private tool variants uncacheable (%s)',
+    async (status) => {
+      openNextStub.handler = () =>
+        new Response(status === 304 ? null : 'original', {
+          status,
+          headers: {
+            'cache-control': 'public, max-age=600',
+            'cdn-cache-control': 'public',
+            'cloudflare-cdn-cache-control': 'public',
+            location: '/tools',
+          },
+        });
+      const response = await fetchDocument('/tools/github-actions', {
+        authorization: 'Bearer fixture',
+      });
+      expect(response.status).toBe(status);
+      expect(response.headers.get('location')).toBe('/tools');
+      expect(await response.text()).toBe(status === 304 ? '' : 'original');
+      expect(response.headers.get('cache-control')).toContain('private');
+      expect(response.headers.has('cdn-cache-control')).toBe(false);
+      expect(response.headers.has('cloudflare-cdn-cache-control')).toBe(false);
       expect(match).not.toHaveBeenCalled();
       expect(put).not.toHaveBeenCalled();
     }
