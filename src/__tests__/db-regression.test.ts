@@ -70,6 +70,13 @@ describe('db row-read regression guards', () => {
     expect(seedPopularTs).toContain("process.env.SEED_MIN_SOURCE_REPOS || '5000'");
   });
 
+  it('enriches a successful catalog seed even when the embedding step fails', () => {
+    expect(seedWorkflow).toMatch(/name: Run seed script\n\s+id: seed_catalog\n/);
+    expect(seedWorkflow).toContain(
+      `if: \${{ !cancelled() && steps.seed_catalog.outcome == 'success' }}`
+    );
+  });
+
   it('no Turso-backed workflow remains', () => {
     const scheduledDatabaseWorkflows = readdirSync(workflowsDirectory)
       .filter((file) => file.endsWith('.yml') || file.endsWith('.yaml'))
