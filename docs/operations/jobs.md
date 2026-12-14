@@ -28,7 +28,9 @@ annotates intent, inputs, and dependencies.
      binding, with drift hashes written through the D1 binding.
   4. `pnpm db:enrich-tools` (`scripts/enrich-tools.ts`) — SBOM/tree/manifest
      tool detection → `repo_tools`. `TOOL_MIN_STARS=10000`,
-     `TOOL_ENRICH_HARD_LIMIT=750`.
+     `TOOL_ENRICH_HARD_LIMIT=750`. Enrichment runs after any successful
+     catalog seed, including when the embedding step fails. The workflow
+     still records and alerts on the embedding failure.
 - **Credentials:** scoped D1 `CLOUDFLARE_API_TOKEN`, non-secret
   account/database variables, and dedicated `STARBOARD_OPERATOR_TOKEN` as the
   Worker operator bearer. GitHub does not receive Vectorize API access.
