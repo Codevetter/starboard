@@ -186,6 +186,25 @@ describe('generated Worker document cache boundary', () => {
     expect(openNextStub.calls).toEqual(['/discover', '/discover']);
   });
 
+  it('keeps Flight navigation separate from a warm Discover document', async () => {
+    openNextStub.handler = () => html('public catalog');
+    await fetchDocument('/discover');
+    await Promise.all(pending);
+    expect((await fetchDocument('/discover')).headers.get('x-edge-cache')).toBe('HIT');
+    match.mockClear();
+    put.mockClear();
+    openNextStub.handler = () =>
+      new Response('discover flight', {
+        headers: { 'content-type': 'text/x-component', 'cache-control': 'public' },
+      });
+    const response = await fetchDocument('/discover', { rsc: '1' });
+    expect(await response.text()).toBe('discover flight');
+    expect(response.headers.get('cache-control')).toContain('private');
+    expect(match).not.toHaveBeenCalled();
+    expect(put).not.toHaveBeenCalled();
+    expect(await (await fetchDocument('/discover')).text()).toBe('public catalog');
+  });
+
   it.each([
     ['', { rsc: '1' }],
     ['', { 'next-router-state-tree': 'fixture' }],
