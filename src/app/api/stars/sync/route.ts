@@ -2,6 +2,7 @@ import type { InStatement } from '@/db/client';
 import { NextResponse } from 'next/server';
 
 import { db } from '@/db';
+import { starSnapshotStatement } from '@/lib/star-snapshot';
 import { trackActivated, trackCoreAction } from '@/lib/analytics';
 import { auth } from '@/lib/auth';
 import { fetchAllStarredRepos, type StarredRepo } from '@/lib/github';
@@ -64,13 +65,7 @@ function buildRepoUpsertStatements(freshRepos: StarredRepo[]): InStatement[] {
         repo.updated_at,
       ],
     });
-    statements.push({
-      sql: `INSERT INTO repo_star_snapshots (repo_id, stargazers_count)
-            VALUES (?, ?)
-            ON CONFLICT(repo_id, captured_at) DO UPDATE SET
-              stargazers_count = excluded.stargazers_count`,
-      args: [repo.id, repo.stargazers_count],
-    });
+    statements.push(starSnapshotStatement(repo.id, repo.stargazers_count));
   }
   return statements;
 }

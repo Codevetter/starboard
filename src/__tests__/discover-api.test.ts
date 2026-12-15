@@ -75,6 +75,9 @@ describe('GET /api/discover', () => {
     expect(response.status).toBe(200);
     const mainQuery = mocks.execute.mock.calls[1]?.[0] as { sql: string; args: unknown[] };
     expect(mainQuery.sql).toContain('star_growth_30d DESC');
+    expect(mainQuery.sql).toMatch(
+      /EXISTS \(SELECT 1 FROM repo_star_snapshots[\s\S]*?LIMIT 1 OFFSET 1\)/
+    );
     expect(mainQuery.sql).toContain('repo_tools selected_tools');
     expect(mainQuery.args).toContain(JSON.stringify(['react']));
 

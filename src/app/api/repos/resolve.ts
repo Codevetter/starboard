@@ -1,4 +1,5 @@
 import { db } from '@/db';
+import { starSnapshotStatement } from '@/lib/star-snapshot';
 import type { DbResult } from '@/db/client';
 
 export interface GitHubRepoResponse {
@@ -98,13 +99,7 @@ export async function refreshRepoFromGitHub(
 
   const gh = (await ghRes.json()) as GitHubRepoResponse;
   await upsertRepoFromGitHub(gh);
-  await db.execute({
-    sql: `INSERT INTO repo_star_snapshots (repo_id, stargazers_count)
-          VALUES (?, ?)
-          ON CONFLICT(repo_id, captured_at) DO UPDATE SET
-            stargazers_count = excluded.stargazers_count`,
-    args: [gh.id, gh.stargazers_count],
-  });
+  await db.execute(starSnapshotStatement(gh.id, gh.stargazers_count));
   return true;
 }
 
