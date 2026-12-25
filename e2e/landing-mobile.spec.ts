@@ -53,6 +53,34 @@ test.describe('production Astro landing page', () => {
     }
   });
 
+  test('each landing action is tracked once before flushing', async ({ page }) => {
+    await page.route('https://ingest.sassmaker.com/**', (route) => route.fulfill({ status: 204 }));
+    await page.route('https://health.sassmaker.com/tracker.js', (route) =>
+      route.fulfill({
+        contentType: 'application/javascript',
+        body: `window.appHealth = {
+          track(name) { window.telemetry.push(name); },
+          async flush() { window.telemetry.push('flush'); }
+        };`,
+      })
+    );
+    await page.goto('/');
+    await page.evaluate(() => {
+      Object.assign(window, { telemetry: [] });
+      document.addEventListener('click', (event) => event.preventDefault(), true);
+    });
+    for (const path of ['/discover', '/project-preview']) {
+      await page.locator(`a[href="${path}"]`).filter({ visible: true }).first().click();
+    }
+    const calls = await page.evaluate(() => Reflect.get(window, 'telemetry'));
+    expect(calls).toEqual([
+      'public_catalog_browsed',
+      'flush',
+      'project_preview_cta_clicked',
+      'flush',
+    ]);
+  });
+
   test('the primary CTA is a large enough touch target', async ({ page }) => {
     await page.goto('/');
     const cta = page.getByRole('button', { name: 'preview project', exact: true });
