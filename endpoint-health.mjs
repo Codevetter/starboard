@@ -51,10 +51,20 @@ function safeRoute(pathname) {
 /** Build an optional observer for API requests handled by the outer Worker. */
 export function createEndpointHealthRecorder(createClient = createAppHealthClient) {
   let entry;
+  // One sampled failure per five minutes per isolate. Never include those
+  // samples in endpoint totals, since successful requests are not counted.
+  let nextFailureAt = 0;
 
   return (request, status, durationMs, env, ctx) => {
     if (!env || typeof env !== 'object') return;
-    if (env.APP_HEALTH_ENDPOINT_TELEMETRY !== '1') return;
+    const full = env.APP_HEALTH_ENDPOINT_TELEMETRY === '1';
+    if (
+      !full &&
+      (env.APP_HEALTH_ENDPOINT_TELEMETRY !== undefined ||
+        status < 500 ||
+        Date.now() < nextFailureAt)
+    )
+      return;
     if (!new URL(request.url).pathname.startsWith('/api/')) return;
 
     const key =
@@ -90,12 +100,18 @@ export function createEndpointHealthRecorder(createClient = createAppHealthClien
     }
 
     try {
-      entry.client.record({
-        method: request.method,
-        route: safeRoute(new URL(request.url).pathname),
-        status_code: status,
-        duration_ms: Math.max(0, Math.round(durationMs)),
-      });
+      const route = safeRoute(new URL(request.url).pathname);
+      if (full) {
+        entry.client.record({
+          method: request.method,
+          route,
+          status_code: status,
+          duration_ms: Math.max(0, Math.round(durationMs)),
+        });
+      } else {
+        nextFailureAt = Date.now() + 300_000;
+        entry.client.log('request.failed', { level: 'error', props: { route, status } });
+      }
       const delivery = entry.client.flush().catch(() => undefined);
       try {
         ctx?.waitUntil(delivery);

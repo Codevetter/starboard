@@ -241,3 +241,36 @@ describe('optional API endpoint health', () => {
     expect(observations[1]?.status).toBe(500);
   });
 });
+
+it('logs one sampled 5xx per five minutes without adding any request rollups', async () => {
+  const record = vi.fn();
+  const log = vi.fn();
+  const flush = vi.fn().mockRejectedValue(new Error('collector unavailable'));
+  const observe = createEndpointHealthRecorder(
+    () => ({ record, log, flush }) as unknown as AppHealthClient
+  );
+  const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+  const pending: Promise<unknown>[] = [];
+  const ctx = { waitUntil: (promise: Promise<unknown>) => pending.push(promise) };
+  const request = new Request('https://starboard.example/api/repos/private-id?q=private');
+  const env = { APP_HEALTH_INGEST_KEY: 'synthetic-test-key' };
+  try {
+    observe(request, 503, 1, {}, ctx);
+    observe(request, 503, 1, { ...env, APP_HEALTH_ENDPOINT_TELEMETRY: '0' }, ctx);
+    observe(request, 404, 1, env, ctx);
+    expect(log).not.toHaveBeenCalled();
+    for (let i = 0; i < 100; i++) observe(request, 503, 1, env, ctx);
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(log).toHaveBeenCalledWith('request.failed', {
+      level: 'error',
+      props: { route: '/api/repos/:repoId', status: 503 },
+    });
+    now.mockReturnValue(1_300_000);
+    observe(request, 500, 1, env, ctx);
+    await Promise.all(pending);
+    expect(flush).toHaveBeenCalledTimes(2);
+    expect(record).not.toHaveBeenCalled();
+  } finally {
+    now.mockRestore();
+  }
+});
